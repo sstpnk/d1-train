@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">МЦД</string>
+    <string name="widget_name">МЦД: ближайшие поезда</string>
+    <string name="widget_description">Три ближайших поезда по выбранному направлению</string>
 </resources>

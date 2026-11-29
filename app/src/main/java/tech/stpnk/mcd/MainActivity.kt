@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -200,6 +201,7 @@ class MainActivity : Activity() {
         val route = selectedRoute()?.let { route ->
             if (routeIsReversed) route.reversed() else route
         }
+        McdWidgetProvider.updateAll(this)
         board.removeAllViews()
         if (route == null) {
             showEmptySelection()
@@ -226,13 +228,7 @@ class MainActivity : Activity() {
         clock.text = "Московское время: ${TIME_FORMAT.format(now)}"
     }
 
-    private fun isRouteReversedByTime(): Boolean {
-        if (!prefs.getBoolean(PREF_TIME_BASED_DIRECTION, false)) return false
-        val switchMinutes = prefs.getInt(PREF_DIRECTION_SWITCH_MINUTES, DEFAULT_DIRECTION_SWITCH_MINUTES)
-            .coerceIn(0, MINUTES_IN_DAY - 1)
-        val now = LocalTime.now()
-        return now.hour * 60 + now.minute >= switchMinutes
-    }
+    private fun isRouteReversedByTime(): Boolean = shouldReverseRouteByTime(prefs)
 
     private fun loadDirection(direction: RouteDirection, container: LinearLayout) {
         io.execute {
@@ -510,13 +506,7 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun selectedRoute(): RouteConfig? {
-        val lineId = prefs.getString(PREF_LINE, null) ?: return null
-        val line = MCD_LINES.firstOrNull { it.id == lineId } ?: return null
-        val from = prefs.getString(PREF_FROM, null)?.takeIf { it in line.stations } ?: return null
-        val to = prefs.getString(PREF_TO, null)?.takeIf { it in line.stations && it != from } ?: return null
-        return RouteConfig(line, from, to)
-    }
+    private fun selectedRoute(): RouteConfig? = savedRoute(prefs)
 
     private fun formatLocalTime(minutes: Int): String =
         LocalTime.of(minutes / 60, minutes % 60).format(TIME_FORMAT)
@@ -645,16 +635,16 @@ private object Palette {
     val late = Color.rgb(118, 123, 132)
 }
 
-private const val PREF_LINE = "line"
-private const val PREF_FROM = "from"
-private const val PREF_TO = "to"
-private const val PREF_TIME_BASED_DIRECTION = "time_based_direction"
-private const val PREF_DIRECTION_SWITCH_MINUTES = "direction_switch_minutes"
-private const val DEFAULT_DIRECTION_SWITCH_MINUTES = 14 * 60
-private const val MINUTES_IN_DAY = 24 * 60
+internal const val PREF_LINE = "line"
+internal const val PREF_FROM = "from"
+internal const val PREF_TO = "to"
+internal const val PREF_TIME_BASED_DIRECTION = "time_based_direction"
+internal const val PREF_DIRECTION_SWITCH_MINUTES = "direction_switch_minutes"
+internal const val DEFAULT_DIRECTION_SWITCH_MINUTES = 14 * 60
+internal const val MINUTES_IN_DAY = 24 * 60
 private const val CLOCK_TICK_MS = 30_000L
 
-private data class McdLine(
+internal data class McdLine(
     val id: String,
     val title: String,
     val stations: List<String>,
@@ -662,7 +652,7 @@ private data class McdLine(
     val defaultToIndex: Int
 )
 
-private data class RouteConfig(
+internal data class RouteConfig(
     val line: McdLine,
     val from: String,
     val to: String
@@ -670,7 +660,7 @@ private data class RouteConfig(
     fun reversed(): RouteConfig = copy(from = to, to = from)
 }
 
-private data class RouteDirection(
+internal data class RouteDirection(
     val line: McdLine,
     val from: String,
     val to: String
@@ -679,7 +669,7 @@ private data class RouteDirection(
     val toShort: String = to.cleanTitle()
 }
 
-private val MCD_LINES = listOf(
+internal val MCD_LINES = listOf(
     McdLine(
         id = "D1",
         title = "Белорусско-Савёловский",
@@ -853,7 +843,7 @@ private val MCD_LINES = listOf(
     )
 )
 
-private data class Train(
+internal data class Train(
     val number: String,
     val title: String,
     val canonicalUid: String,
@@ -890,7 +880,7 @@ private data class Train(
         }
 }
 
-private data class Stop(
+internal data class Stop(
     val title: String,
     val time: String,
     val platform: String,
@@ -899,7 +889,7 @@ private data class Stop(
     val noStop: Boolean
 )
 
-private class RaspApi {
+internal class RaspApi {
     fun trains(direction: RouteDirection): List<Train> {
         val context = parseContext(direction)
         val response = post(batchSearch(context))
@@ -1062,7 +1052,23 @@ private class RaspApi {
         OffsetDateTime.parse(value).atZoneSameInstant(MOSCOW_ZONE)
 }
 
-private fun String.cleanTitle(): String =
+internal fun savedRoute(prefs: SharedPreferences): RouteConfig? {
+    val lineId = prefs.getString(PREF_LINE, null) ?: return null
+    val line = MCD_LINES.firstOrNull { it.id == lineId } ?: return null
+    val from = prefs.getString(PREF_FROM, null)?.takeIf { it in line.stations } ?: return null
+    val to = prefs.getString(PREF_TO, null)?.takeIf { it in line.stations && it != from } ?: return null
+    return RouteConfig(line, from, to)
+}
+
+internal fun shouldReverseRouteByTime(prefs: SharedPreferences): Boolean {
+    if (!prefs.getBoolean(PREF_TIME_BASED_DIRECTION, false)) return false
+    val switchMinutes = prefs.getInt(PREF_DIRECTION_SWITCH_MINUTES, DEFAULT_DIRECTION_SWITCH_MINUTES)
+        .coerceIn(0, MINUTES_IN_DAY - 1)
+    val now = LocalTime.now()
+    return now.hour * 60 + now.minute >= switchMinutes
+}
+
+internal fun String.cleanTitle(): String =
     replace("пл. ", "")
         .replace("пл. ", "")
         .replace("Москва (Белорусский вокзал)", "Белорусский вокзал")
